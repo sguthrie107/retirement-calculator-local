@@ -11,6 +11,8 @@ let currentSingleUserMatchScenarios = null;
 let currentAllUsersData = null;
 let selectedDeductionRate = 0.05;
 let isStandardDeductionEnabled = false;
+let isMarketOutlookEnabled = false;
+let selectedMarketScenario = 'all';
 let currentHoldingsPayload = null;
 let holdingsSortState = { key: null, direction: null };
 const APP_FONT_FAMILY = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
@@ -144,6 +146,120 @@ function onDeductionRateChange() {
     }
     syncDeductionControls();
     refreshSelectedUserView();
+}
+
+const marketOutlookStyles = {
+    bull: { color: '#16A34A', order: 0 },
+    flat: { color: '#64748B', order: 0 },
+    bear: { color: '#DC2626', order: 0 },
+};
+
+function onMarketOutlookToggleChange() {
+    const toggle = document.getElementById('marketOutlookToggle');
+    isMarketOutlookEnabled = Boolean(toggle?.checked);
+    rerenderCurrentUserChart();
+}
+
+function onMarketOutlookSelectChange() {
+    const select = document.getElementById('marketOutlookSelect');
+    selectedMarketScenario = select ? select.value : 'all';
+    if (!isMarketOutlookEnabled) {
+        isMarketOutlookEnabled = true;
+        const toggle = document.getElementById('marketOutlookToggle');
+        if (toggle) toggle.checked = true;
+    }
+    rerenderCurrentUserChart();
+}
+
+function formatScenarioReturn(returnPct) {
+    const pct = Number(returnPct) * 100;
+    const sign = pct > 0 ? '+' : '';
+    return `${sign}${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`;
+}
+
+function updateMarketOutlookNote(outlook, enabled) {
+    const note = document.getElementById('marketOutlookNote');
+    if (!note) return;
+    if (!enabled) {
+        note.hidden = true;
+        note.textContent = '';
+        return;
+    }
+    if (!outlook) {
+        note.textContent = 'Market outlook needs an actual balance (for every household member) before a projected year.';
+        note.hidden = false;
+        return;
+    }
+    const assumptions = Object.values(outlook.scenarios || {})
+        .map((scenario) => `${scenario.label} ${formatScenarioReturn(scenario.return_pct)}`)
+        .join(', ');
+    const horizon = outlook.shock_years
+        ? `for the next ${outlook.shock_years} year${outlook.shock_years === 1 ? '' : 's'}, then resume the plan's projected returns`
+        : 'every year through the end of the projection';
+    note.textContent =
+        `Market outlook (illustrative estimate, not financial advice): dotted lines start from the ${outlook.anchor_year} actual balance ` +
+        `and apply an assumed annual market return (${assumptions}) ${horizon}, adding the plan's contributions each year.`;
+    note.hidden = false;
+}
+
+// Continue a scenario past retirement using the same fixed-withdrawal logic as the main projection.
+function applyStandardDeductionToScenario(byYear, retirementYear, lifeExpectancyYear, deductionRate, sequenceRiskReturns) {
+    const eligibleYears = Object.keys(byYear).map(Number).filter((year) => year <= retirementYear);
+    if (eligibleYears.length === 0) {
+        return;
+    }
+    const startBalance = Math.max(Number(byYear[retirementYear] ?? byYear[Math.max(...eligibleYears)] ?? 0), 0);
+    const fixedWithdrawal = startBalance * deductionRate;
+    let running = startBalance;
+    byYear[retirementYear] = roundToCents(running);
+    for (let year = retirementYear + 1; year <= lifeExpectancyYear; year += 1) {
+        const riskReturn = getSequenceRiskReturn(retirementYear, year, sequenceRiskReturns);
+        running = Math.max(running * (1 + riskReturn), 0);
+        running = Math.max(running - Math.min(fixedWithdrawal, running), 0);
+        byYear[year] = roundToCents(running);
+    }
+}
+
+function buildMarketOutlookDatasets(outlook, chartYears, options) {
+    if (!outlook || !outlook.scenarios) {
+        return [];
+    }
+    const { deductionEnabled, retirementYear, lifeExpectancyYear, deductionRate, sequenceRiskReturns } = options;
+    const keys = selectedMarketScenario === 'all'
+        ? ['bull', 'flat', 'bear']
+        : [selectedMarketScenario];
+
+    return keys
+        .filter((key) => outlook.scenarios[key] && marketOutlookStyles[key])
+        .map((key) => {
+            const scenario = outlook.scenarios[key];
+            const style = marketOutlookStyles[key];
+            const byYear = {};
+            scenario.series.forEach((point) => { byYear[point.year] = point.balance; });
+
+            if (deductionEnabled && Number.isFinite(retirementYear) && retirementYear > 0 && Number.isFinite(lifeExpectancyYear)) {
+                applyStandardDeductionToScenario(byYear, retirementYear, lifeExpectancyYear, deductionRate, sequenceRiskReturns);
+            }
+
+            return {
+                label: `${scenario.label} (${formatScenarioReturn(scenario.return_pct)}/yr)`,
+                data: chartYears.map((year) => byYear[year] ?? null),
+                borderColor: style.color,
+                backgroundColor: 'transparent',
+                borderWidth: 2.5,
+                borderDash: [2, 5],
+                borderCapStyle: 'round',
+                fill: false,
+                tension: 0.4,
+                pointRadius: 0,
+                pointHoverRadius: 6,
+                pointHoverBackgroundColor: style.color,
+                pointHoverBorderColor: '#FFFFFF',
+                pointHoverBorderWidth: 2,
+                spanGaps: false,
+                order: style.order,
+            };
+        });
 }
 
 function rerenderCurrentUserChart() {
@@ -769,6 +885,18 @@ function renderSingleUserChart(username, data, matchScenarios = null) {
         }
     }
 
+    const marketOutlook = data.market_outlook || null;
+    const marketOutlookDatasets = isMarketOutlookEnabled
+        ? buildMarketOutlookDatasets(marketOutlook, chartYears, {
+            deductionEnabled,
+            retirementYear: retirementYearValue,
+            lifeExpectancyYear,
+            deductionRate,
+            sequenceRiskReturns,
+        })
+        : [];
+    updateMarketOutlookNote(marketOutlook, isMarketOutlookEnabled);
+
     const resolveTooltipIndex = (context) => {
         if (!context || context.length === 0) {
             return null;
@@ -783,6 +911,7 @@ function renderSingleUserChart(username, data, matchScenarios = null) {
         data: {
             labels: chartYears,
             datasets: [
+                ...marketOutlookDatasets,
                 ...matchDatasets,
                 {
                     label: deductionEnabled
@@ -1033,6 +1162,7 @@ function roundToCents(value) {
 function renderAllUsersChart(usersData) {
     const ctx = document.getElementById('retirementChart');
     const isMobileViewport = window.innerWidth <= 768;
+    updateMarketOutlookNote(null, false);
     
     // Destroy existing chart if it exists
     if (chartInstance) {

@@ -56,6 +56,20 @@
                 <option value="0.07">7%</option>
             </select>
         </div>
+        <div class="control-group" id="marketOutlookControlGroup">
+            <label class="toggle-inline" for="marketOutlookToggle">
+                <input type="checkbox" id="marketOutlookToggle" onchange="onMarketOutlookToggleChange()">
+                <span>Market Outlook</span>
+            </label>
+            <span class="control-divider" aria-hidden="true"></span>
+            <label class="control-rate-label" for="marketOutlookSelect">Show:</label>
+            <select id="marketOutlookSelect" onchange="onMarketOutlookSelectChange()">
+                <option value="all">All 3 Scenarios</option>
+                <option value="bull">Bull Market</option>
+                <option value="flat">Flat Market</option>
+                <option value="bear">Bear Market</option>
+            </select>
+        </div>
     </div>
 </div>
 
@@ -63,6 +77,7 @@
     <h2 class="chart-title">Portfolio Projection</h2>
     <canvas id="retirementChart"></canvas>
 </div>
+<p id="marketOutlookNote" class="market-outlook-note" hidden></p>
 
 
 <div id="holdingsSection" class="holdings-section" style="display: none;">
@@ -226,7 +241,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/chart.js?v=20260401-cleanup1"></script>
+<script src="/static/js/chart.js?v=20260501-market-outlook"></script>
 <script>
     // Embed initial data from server
     const initialData = {{ initial_data | tojson | safe }};

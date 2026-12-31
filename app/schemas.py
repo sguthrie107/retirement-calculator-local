@@ -39,6 +39,7 @@ class ComparisonResponse(BaseModel):
     projected: list[ProjectionPoint]
     actual: list[ProjectionPoint]
     deltas: list[dict]
+    market_outlook: Optional[dict] = None
     retirement_age: Optional[int] = None
     retirement_year: Optional[int] = None
     life_expectancy_age: Optional[int] = None

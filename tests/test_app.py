@@ -348,6 +348,21 @@ class TestComparisonRoutes:
         assert len(payload["sequence_risk_returns"]) >= 5
         assert all(isinstance(value, (int, float)) for value in payload["sequence_risk_returns"])
 
+    def test_comparison_payload_market_outlook_shape(self, client):
+        response = client.get("/api/comparison/Steven")
+
+        assert response.status_code == 200
+        outlook = response.json().get("market_outlook")
+        if outlook is not None:
+            assert set(outlook["scenarios"]) == {"bull", "flat", "bear"}
+
+    def test_dashboard_has_market_outlook_toggle(self, client):
+        response = client.get("/")
+
+        assert response.status_code == 200
+        assert 'id="marketOutlookToggle"' in response.text
+        assert 'id="marketOutlookSelect"' in response.text
+
 
 class TestSecurityHeaders:
     def test_csp_present(self, client):
