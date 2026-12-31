@@ -31,6 +31,7 @@ Retirement planning usually gets split across spreadsheets, account portals, and
 | Retirement projections | Multi-account projection engine for `401k` and `roth_ira` planning |
 | Actual balance tracking | Store yearly snapshots and compare them to modeled balances |
 | Match scenarios | Overlay `+3%` and `+5%` employee contribution scenarios |
+| Market outlook | Toolbar toggle that overlays dotted bull, flat, and bear market lines from the latest actual balance |
 | Monte Carlo stress testing | Run individual and joint household retirement simulations |
 | Live holdings | View current-phase holdings data for a user |
 | Benchmark comparison | Compare recorded portfolio performance against a Boglehead-style benchmark |
@@ -187,6 +188,7 @@ retirement-calculator-local/
 
 - Baseline planning centers on `401k` and `roth_ira` account paths.
 - Match scenarios increase employee `401k` contribution rates by `+3%` and `+5%`.
+- Market outlook scenarios start from the most recent actual balance and apply a constant annual return (bull `+12%`, flat `0%`, bear `-5%`) plus the plan's contributions. The rates and an optional shorter shock window are set in `app/services/market_outlook.py`. They are illustrative assumptions, not forecasts.
 - Actual balances are stored separately so projections and real snapshots can be compared directly.
 - Household stress testing uses shared Monte Carlo logic with correlated shocks.
 - The planning view can extend through retirement using withdrawal assumptions.

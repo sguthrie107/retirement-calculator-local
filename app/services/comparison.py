@@ -12,6 +12,7 @@ from .monte_carlo import (
     _pick_phase,
     _rebalance_allocation_to_bond_target,
 )
+from .market_outlook import build_market_outlook
 from .projection import get_user_projection
 from lib.calculator_utils import (
     compute_contribution_pct_for_year,
@@ -477,6 +478,58 @@ def _estimated_annual_contribution(
     return max(annual_401k_contribution + annual_ira_contribution, 0.0)
 
 
+def _market_outlook_for_profiles(
+    projected: list[dict],
+    actual: list[dict],
+    profiles: list[dict],
+    current_year: int,
+) -> dict | None:
+    """Build the market outlook overlay, summing contributions across profiles."""
+
+    def contribution_for_year(year: int) -> float:
+        total = 0.0
+        for profile in profiles:
+            retirement_age = int(profile.get("retirement_age", 65))
+            current_age = int(profile.get("age", 35))
+            retirement_year = current_year + max(0, retirement_age - current_age)
+            if year >= retirement_year:
+                continue
+            total += _estimated_annual_contribution(profile, year - current_year)
+        return total
+
+    try:
+        return build_market_outlook(projected, actual, contribution_for_year)
+    except Exception:
+        return None
+
+
+def _joint_market_outlook(
+    member_results: list[dict],
+    projected: list[dict],
+    actual: list[dict],
+    profiles: list[dict],
+    current_year: int,
+) -> dict | None:
+    """Household outlook, only when every member has a balance in the anchor year."""
+    anchor_years = [
+        int(point.get("year", 0))
+        for point in actual
+        if float(point.get("balance", 0.0)) > 0
+    ]
+    if not anchor_years:
+        return None
+    anchor_year = max(anchor_years)
+    for result in member_results:
+        member_years = {
+            int(point.get("year", 0))
+            for point in result.get("actual", [])
+            if float(point.get("balance", 0.0)) > 0
+        }
+        if anchor_year not in member_years:
+            return None
+    return _market_outlook_for_profiles(projected, actual, profiles, current_year)
+
+
 def _apply_projected_chart_seed(
     projected: list[dict],
     profile: dict,
@@ -772,6 +825,13 @@ def get_comparison_data(
             "projected": projected,
             "actual": actual,
             "deltas": deltas,
+            "market_outlook": _joint_market_outlook(
+                member_results,
+                projected,
+                actual,
+                [_load_user_profile(member) for member in joint_usernames],
+                current_year,
+            ),
             "retirement_age": max(int(result.get("retirement_age", 65)) for result in member_results),
             "retirement_year": max(int(result.get("retirement_year", current_year)) for result in member_results),
             "life_expectancy_age": max(int(result.get("life_expectancy_age", 88)) for result in member_results),
@@ -837,6 +897,7 @@ def get_comparison_data(
         "projected": projected,
         "actual": actual,
         "deltas": deltas,
+        "market_outlook": _market_outlook_for_profiles(projected, actual, [profile], current_year),
         "retirement_age": retirement_age,
         "retirement_year": retirement_year,
         "life_expectancy_age": life_expectancy_age,
